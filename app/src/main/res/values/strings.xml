@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">BriefCast</string>
+    <string name="accessibility_service_label">BriefCast Screen Extractor</string>
+    <string name="accessibility_service_description">Reads on-screen broadcast channel messages and attachment links ONLY when you tap the floating Extract trackball, auto-scrolls to the top of the conversation, and builds a summarized PDF digest with download links.</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_digests">Digests</string>
+    <string name="nav_settings">Settings</string>
+    <string name="notification_channel_overlay">Floating Trackball Control</string>
+    <string name="notification_channel_pdf">PDF Digest Alerts</string>
+    <string name="disclosure_title">Accessibility Permission Disclosure</string>
+    <string name="disclosure_body">BriefCast uses Android\'s AccessibilityService API exclusively when you tap the floating Extract button to:\n\n1. Read visible messages and attachment links from your currently open broadcast channel (such as WhatsApp).\n2. Automatically scroll upward until the top of the broadcast is reached.\n3. Send the captured text to Gemini AI to create a structured summary and generate a PDF saved on your device.\n\nBriefCast never monitors screens in the background, never reads passwords, and never captures anything until you press Extract.</string>
+    <string name="disclosure_accept">Open Accessibility Settings</string>
+    <string name="disclosure_cancel">Not Now</string>
+</resources>

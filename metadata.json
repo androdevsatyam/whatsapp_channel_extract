@@ -1,0 +1,6 @@
+{
+  "name": "BriefCast",
+  "description": "Accessibility-powered broadcast channel extractor with a floating trackball trigger that auto-scrolls chats, summarizes content with AI, and exports PDF digests with attachment download links.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
