@@ -535,6 +535,30 @@ private fun LiveCaptureTelemetryCard(
                             Icon(Icons.Rounded.Close, contentDescription = "Dismiss error")
                         }
                     }
+                    if (captureState.savedPdfFilePath != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { onOpenPdf(captureState.savedPdfFilePath) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("error_open_saved_pdf_button")
+                            ) {
+                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Open Saved PDF")
+                            }
+                            if (captureState.savedDigestId != null) {
+                                FilledTonalButton(
+                                    onClick = { onOpenDigest(captureState.savedDigestId) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("error_view_saved_digest_button")
+                                ) {
+                                    Text("View & Export")
+                                }
+                            }
+                        }
+                    }
                 }
 
                 CaptureState.Idle -> Unit

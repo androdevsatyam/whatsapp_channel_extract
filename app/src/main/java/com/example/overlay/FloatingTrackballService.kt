@@ -502,17 +502,36 @@ class FloatingTrackballService : Service() {
             is CaptureState.Error -> {
                 panel.addView(makeHeaderText("CAPTURE NOTICE"))
                 panel.addView(makeSubText(state.message))
-                if (!SystemPermissionHelper.isAccessibilityServiceEnabled(this)) {
-                    panel.addView(makeActionChip("Open Accessibility", primary = true) {
+                if (state.savedPdfFilePath != null) {
+                    panel.addView(makeActionChip("Open Saved PDF", primary = true) {
+                        collapsePanel()
+                        PdfActionsHelper.openPdf(this, state.savedPdfFilePath)
+                    })
+                    panel.addView(makeMiniRow(
+                        leftLabel = "View in App",
+                        onLeft = {
+                            collapsePanel()
+                            openMainApp(state.savedDigestId)
+                        },
+                        rightLabel = "Dismiss",
+                        onRight = {
+                            CaptureCoordinator.resetToIdle()
+                            collapsePanel()
+                        }
+                    ))
+                } else {
+                    if (!SystemPermissionHelper.isAccessibilityServiceEnabled(this)) {
+                        panel.addView(makeActionChip("Open Accessibility", primary = true) {
+                            CaptureCoordinator.resetToIdle()
+                            collapsePanel()
+                            startActivity(SystemPermissionHelper.accessibilitySettingsIntent())
+                        })
+                    }
+                    panel.addView(makeActionChip("Dismiss", primary = false) {
                         CaptureCoordinator.resetToIdle()
                         collapsePanel()
-                        startActivity(SystemPermissionHelper.accessibilitySettingsIntent())
                     })
                 }
-                panel.addView(makeActionChip("Dismiss", primary = false) {
-                    CaptureCoordinator.resetToIdle()
-                    collapsePanel()
-                })
             }
         }
     }

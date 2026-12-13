@@ -14,6 +14,8 @@ class DigestRepository(private val digestDao: DigestDao) {
 
     suspend fun saveDigest(digest: DigestEntity): Long = digestDao.insertDigest(digest)
 
+    suspend fun updateDigest(digest: DigestEntity) = digestDao.updateDigest(digest)
+
     suspend fun deleteDigest(digest: DigestEntity) {
         withContext(Dispatchers.IO) {
             runCatching {

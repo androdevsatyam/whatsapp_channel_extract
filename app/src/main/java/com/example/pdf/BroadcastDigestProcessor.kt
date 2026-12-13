@@ -14,6 +14,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.accessibility.CaptureCoordinator
 import com.example.ai.GeminiBroadcastSummarizer
+import com.example.ai.ensureAppCheckConfiguredForService
 import com.example.data.BriefCastDatabase
 import com.example.data.DigestEntity
 import com.example.data.DigestRepository
@@ -23,6 +24,8 @@ import com.example.model.DigestJsonCodec
 import com.example.model.ExtractedAttachment
 import com.example.model.ExtractedMessage
 import com.example.model.ProcessingStage
+import com.example.model.StructuredSummary
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -54,9 +57,13 @@ class BroadcastDigestProcessor(private val context: Context) {
             return
         }
 
-        try {
-            val settings = settingsRepository.currentSettings()
+        val settings = settingsRepository.currentSettings()
+        val createdAt = System.currentTimeMillis()
+        val rawTranscript = messages.joinToString("\n\n") { msg ->
+            if (msg.timestampHint.isNotBlank()) "[${msg.timestampHint}] ${msg.text}" else msg.text
+        }
 
+        try {
             CaptureCoordinator.updateState(
                 CaptureState.Processing(
                     channelTitle = channelTitle,
@@ -65,6 +72,14 @@ class BroadcastDigestProcessor(private val context: Context) {
                     stage = ProcessingStage.SUMMARIZING
                 )
             )
+
+            // Guarantee FirebaseApp + App Check are initialized even when invoked from AccessibilityService
+            val firebaseReady = ensureAppCheckConfiguredForService(context.applicationContext)
+            if (!firebaseReady) {
+                throw IllegalStateException(
+                    "Firebase could not initialize in this APK build (google-services config missing). Your extracted messages were still saved to BriefCast."
+                )
+            }
 
             val summary = withContext(Dispatchers.IO) {
                 summarizer.summarizeBroadcast(
@@ -83,7 +98,6 @@ class BroadcastDigestProcessor(private val context: Context) {
                 )
             )
 
-            val createdAt = System.currentTimeMillis()
             val pdfResult = withContext(Dispatchers.IO) {
                 pdfGenerator.generatePdf(
                     channelTitle = channelTitle,
@@ -104,10 +118,6 @@ class BroadcastDigestProcessor(private val context: Context) {
                 )
             )
 
-            val rawTranscript = messages.joinToString("\n\n") { msg ->
-                if (msg.timestampHint.isNotBlank()) "[${msg.timestampHint}] ${msg.text}" else msg.text
-            }
-
             val entity = DigestEntity(
                 channelTitle = channelTitle,
                 digestTitle = summary.digestTitle,
@@ -123,7 +133,9 @@ class BroadcastDigestProcessor(private val context: Context) {
                 rawTranscript = rawTranscript,
                 pdfFilePath = pdfResult.internalFilePath,
                 downloadsUriString = pdfResult.downloadsUriString,
-                pdfFileSizeBytes = pdfResult.fileSizeBytes
+                pdfFileSizeBytes = pdfResult.fileSizeBytes,
+                isAiSummarized = true,
+                aiErrorMessage = null
             )
 
             val savedId = withContext(Dispatchers.IO) {
@@ -142,18 +154,137 @@ class BroadcastDigestProcessor(private val context: Context) {
             )
 
             postReadyNotification(savedId, summary.digestTitle, summary.curatedAttachments.size)
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Gemini summarization timed out", e)
-            CaptureCoordinator.updateState(
-                CaptureState.Error("AI summarization timed out. Check your connection and try again.")
-            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to summarize broadcast or generate PDF", e)
+            val userError = when (e) {
+                is TimeoutCancellationException -> "AI summarization timed out."
+                else -> e.localizedMessage ?: "AI summarization failed."
+            }
+            Log.e(TAG, "AI summarization failed; preserving raw extracted messages and PDF", e)
+
+            // Never discard extracted content: save raw transcript & links as a Raw Extracted PDF in Room + Downloads
+            val preserved = runCatching {
+                val rawSummary = StructuredSummary(
+                    digestTitle = "$channelTitle — Raw Extracted Capture",
+                    executiveSummary = "AI summarization could not complete ($userError). All ${messages.size} extracted messages and ${attachments.size} attachment link(s) are preserved below; open this item in BriefCast to export or retry AI summarization.",
+                    keyHighlights = emptyList(),
+                    topicSections = emptyList(),
+                    curatedAttachments = attachments
+                )
+
+                val pdfResult = withContext(Dispatchers.IO) {
+                    pdfGenerator.generatePdf(
+                        channelTitle = channelTitle,
+                        summary = rawSummary,
+                        messages = messages,
+                        includeRawTranscript = true,
+                        saveCopyToDownloads = settings.saveCopyToDownloads,
+                        createdAtMillis = createdAt
+                    )
+                }
+
+                val rawEntity = DigestEntity(
+                    channelTitle = channelTitle,
+                    digestTitle = rawSummary.digestTitle,
+                    sourcePackage = sourcePackage,
+                    createdAtMillis = createdAt,
+                    messageCount = messages.size,
+                    attachmentCount = attachments.size,
+                    scrollStepsTaken = scrollStepsTaken,
+                    executiveSummary = rawSummary.executiveSummary,
+                    highlightsJson = "[]",
+                    topicSectionsJson = "[]",
+                    attachmentsJson = DigestJsonCodec.encodeAttachments(attachments),
+                    rawTranscript = rawTranscript,
+                    pdfFilePath = pdfResult.internalFilePath,
+                    downloadsUriString = pdfResult.downloadsUriString,
+                    pdfFileSizeBytes = pdfResult.fileSizeBytes,
+                    isAiSummarized = false,
+                    aiErrorMessage = userError
+                )
+
+                val savedId = withContext(Dispatchers.IO) {
+                    digestRepository.saveDigest(rawEntity)
+                }
+                savedId to pdfResult.internalFilePath
+            }.getOrNull()
+
             CaptureCoordinator.updateState(
-                CaptureState.Error(e.localizedMessage ?: "Failed to summarize and generate PDF.")
+                CaptureState.Error(
+                    message = if (preserved != null) {
+                        "AI summary error: $userError\n\nGood news: all ${messages.size} extracted messages & ${attachments.size} links were saved as a Raw PDF in Digests & Downloads/BriefCast."
+                    } else {
+                        userError
+                    },
+                    savedDigestId = preserved?.first,
+                    savedPdfFilePath = preserved?.second
+                )
             )
+        }
+    }
+
+    suspend fun retryAiSummarization(digest: DigestEntity): Result<DigestEntity> {
+        return try {
+            val firebaseReady = ensureAppCheckConfiguredForService(context.applicationContext)
+            if (!firebaseReady) {
+                return Result.failure(
+                    IllegalStateException("Firebase is not initialized in this APK build.")
+                )
+            }
+
+            val messages = digest.rawTranscript
+                .split("\n\n")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .map { ExtractedMessage(text = it) }
+
+            val attachments = digest.attachments()
+            val settings = settingsRepository.currentSettings()
+
+            val summary = withContext(Dispatchers.IO) {
+                summarizer.summarizeBroadcast(
+                    channelTitle = digest.channelTitle,
+                    messages = messages,
+                    rawAttachments = attachments
+                )
+            }
+
+            val pdfResult = withContext(Dispatchers.IO) {
+                runCatching { File(digest.pdfFilePath).delete() }
+                pdfGenerator.generatePdf(
+                    channelTitle = digest.channelTitle,
+                    summary = summary,
+                    messages = messages,
+                    includeRawTranscript = settings.includeRawTranscript,
+                    saveCopyToDownloads = settings.saveCopyToDownloads,
+                    createdAtMillis = digest.createdAtMillis
+                )
+            }
+
+            val updated = digest.copy(
+                digestTitle = summary.digestTitle,
+                attachmentCount = summary.curatedAttachments.size,
+                executiveSummary = summary.executiveSummary,
+                highlightsJson = DigestJsonCodec.encodeStringList(summary.keyHighlights),
+                topicSectionsJson = DigestJsonCodec.encodeSections(summary.topicSections),
+                attachmentsJson = DigestJsonCodec.encodeAttachments(summary.curatedAttachments),
+                pdfFilePath = pdfResult.internalFilePath,
+                downloadsUriString = pdfResult.downloadsUriString ?: digest.downloadsUriString,
+                pdfFileSizeBytes = pdfResult.fileSizeBytes,
+                isAiSummarized = true,
+                aiErrorMessage = null
+            )
+
+            withContext(Dispatchers.IO) {
+                digestRepository.updateDigest(updated)
+            }
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Retry AI summarization failed", e)
+            Result.failure(e)
         }
     }
 

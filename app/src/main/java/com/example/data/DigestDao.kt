@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,6 +20,9 @@ interface DigestDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDigest(digest: DigestEntity): Long
+
+    @Update
+    suspend fun updateDigest(digest: DigestEntity)
 
     @Query("DELETE FROM digests WHERE id = :id")
     suspend fun deleteDigestById(id: Long)

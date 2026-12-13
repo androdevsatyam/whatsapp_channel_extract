@@ -243,7 +243,28 @@ private fun DigestLibraryCard(
                     icon = Icons.Rounded.Link,
                     text = "${digest.attachmentCount} links"
                 )
+                if (!digest.isAiSummarized) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "RAW CAPTURE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
+
+            Text(
+                text = "Saved: ${PdfActionsHelper.displayStorageLocation(digest)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

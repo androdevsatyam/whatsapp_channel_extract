@@ -36,6 +36,13 @@ class BriefCastViewModel(application: Application) : AndroidViewModel(applicatio
         BriefCastDatabase.getInstance(appContext).digestDao()
     )
     private val settingsRepository = SettingsRepository(appContext)
+    private val digestProcessor = com.example.pdf.BroadcastDigestProcessor(appContext)
+
+    private val _retryingDigestId = MutableStateFlow<Long?>(null)
+    val retryingDigestId: StateFlow<Long?> = _retryingDigestId.asStateFlow()
+
+    private val _retryErrorMessage = MutableStateFlow<String?>(null)
+    val retryErrorMessage: StateFlow<String?> = _retryErrorMessage.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -143,6 +150,19 @@ class BriefCastViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteDigest(digest: DigestEntity) {
         viewModelScope.launch {
             digestRepository.deleteDigest(digest)
+        }
+    }
+
+    fun retryAiSummary(digest: DigestEntity) {
+        if (_retryingDigestId.value != null) return
+        viewModelScope.launch {
+            _retryingDigestId.value = digest.id
+            _retryErrorMessage.value = null
+            val result = digestProcessor.retryAiSummarization(digest)
+            result.onFailure { err ->
+                _retryErrorMessage.value = err.localizedMessage ?: "AI summarization failed."
+            }
+            _retryingDigestId.value = null
         }
     }
 

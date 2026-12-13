@@ -7,7 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.example.data.DigestEntity
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 object PdfActionsHelper {
 
@@ -32,7 +36,7 @@ object PdfActionsHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         }.onFailure {
-            Toast.makeText(context, "No PDF viewer app found. Try Share instead.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "No PDF viewer app found. Try Share or Save As instead.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -59,6 +63,106 @@ object PdfActionsHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )
+    }
+
+    fun exportPdfToUri(context: Context, pdfFilePath: String, destinationUri: Uri): Boolean {
+        val sourceFile = File(pdfFilePath)
+        if (!sourceFile.exists()) return false
+        return runCatching {
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                sourceFile.inputStream().use { input ->
+                    input.copyTo(out)
+                }
+            } != null
+        }.getOrDefault(false)
+    }
+
+    fun exportTextToUri(context: Context, digest: DigestEntity, destinationUri: Uri): Boolean {
+        val content = buildPlainTextExport(digest)
+        return runCatching {
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            } != null
+        }.getOrDefault(false)
+    }
+
+    fun sharePlainText(context: Context, digest: DigestEntity) {
+        val text = buildPlainTextExport(digest)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, digest.digestTitle)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(
+            Intent.createChooser(shareIntent, "Export Extracted Text & Links").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
+    fun buildPlainTextExport(digest: DigestEntity): String {
+        val dateText = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
+            .format(Date(digest.createdAtMillis))
+        val highlights = digest.highlights()
+        val sections = digest.topicSections()
+        val attachments = digest.attachments()
+
+        return buildString {
+            appendLine("# ${digest.digestTitle}")
+            appendLine("Channel: ${digest.channelTitle}")
+            appendLine("Captured: $dateText | Messages: ${digest.messageCount} | Attachment Links: ${attachments.size}")
+            appendLine()
+            appendLine("## Summary")
+            appendLine(digest.executiveSummary)
+            if (highlights.isNotEmpty()) {
+                appendLine()
+                appendLine("## Key Highlights")
+                highlights.forEachIndexed { i, item -> appendLine("${i + 1}. $item") }
+            }
+            if (sections.isNotEmpty()) {
+                appendLine()
+                appendLine("## Topic Breakdown")
+                sections.forEach { sec ->
+                    appendLine("### ${sec.heading}")
+                    appendLine(sec.summary)
+                    if (sec.keyDetails.isNotBlank()) appendLine("Key Details: ${sec.keyDetails}")
+                    appendLine()
+                }
+            }
+            if (attachments.isNotEmpty()) {
+                appendLine()
+                appendLine("## Attachments & Download Links")
+                attachments.forEachIndexed { idx, att ->
+                    appendLine("${idx + 1}. [${att.type}] ${att.label}")
+                    appendLine("   Link: ${att.url}")
+                    if (att.contextNote.isNotBlank()) appendLine("   Note: ${att.contextNote}")
+                }
+            }
+            if (digest.rawTranscript.isNotBlank()) {
+                appendLine()
+                appendLine("## Extracted Transcript")
+                appendLine(digest.rawTranscript)
+            }
+        }
+    }
+
+    fun suggestedPdfFileName(digest: DigestEntity): String {
+        val existing = File(digest.pdfFilePath).name
+        if (existing.endsWith(".pdf", ignoreCase = true)) return existing
+        val safe = digest.channelTitle.replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_').take(32).ifBlank { "Broadcast" }
+        return "BriefCast_$safe.pdf"
+    }
+
+    fun suggestedTextFileName(digest: DigestEntity): String =
+        suggestedPdfFileName(digest).removeSuffix(".pdf") + ".txt"
+
+    fun displayStorageLocation(digest: DigestEntity): String {
+        val fileName = File(digest.pdfFilePath).name
+        return if (digest.downloadsUriString != null) {
+            "Internal Storage / Download / BriefCast / $fileName"
+        } else {
+            "App Documents / BriefCast / $fileName"
+        }
     }
 
     fun openAttachmentUrl(context: Context, url: String) {

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,20 +26,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,11 +73,42 @@ import java.util.Locale
 @Composable
 fun DigestDetailScreen(
     digest: DigestEntity?,
+    isRetryingAi: Boolean,
+    retryErrorMessage: String?,
+    onRetryAiSummary: (DigestEntity) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showRawTranscript by remember { mutableStateOf(false) }
+    var showRawTranscript by remember(digest?.id, digest?.isAiSummarized) {
+        mutableStateOf(digest?.isAiSummarized == false)
+    }
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null && digest != null) {
+            val ok = PdfActionsHelper.exportPdfToUri(context, digest.pdfFilePath, uri)
+            Toast.makeText(
+                context,
+                if (ok) "PDF exported successfully!" else "Could not export PDF to chosen folder.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val saveTextLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null && digest != null) {
+            val ok = PdfActionsHelper.exportTextToUri(context, digest, uri)
+            Toast.makeText(
+                context,
+                if (ok) "Extracted text & links exported!" else "Could not export text file.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -116,7 +156,7 @@ fun DigestDetailScreen(
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
                             onClick = { PdfActionsHelper.openPdf(context, digest.pdfFilePath) },
@@ -126,20 +166,21 @@ fun DigestDetailScreen(
                                 .testTag("detail_open_pdf_button")
                         ) {
                             Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text("Open PDF")
                         }
                         FilledTonalButton(
                             onClick = {
-                                PdfActionsHelper.sharePdf(context, digest.pdfFilePath, digest.digestTitle)
+                                savePdfLauncher.launch(PdfActionsHelper.suggestedPdfFileName(digest))
                             },
                             modifier = Modifier
+                                .weight(1f)
                                 .height(48.dp)
-                                .testTag("detail_share_pdf_button")
+                                .testTag("detail_save_as_pdf_button")
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Share")
+                            Text("Save As...")
                         }
                     }
                 }
@@ -165,6 +206,9 @@ fun DigestDetailScreen(
         val dateText = remember(digest.createdAtMillis) {
             SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault())
                 .format(Date(digest.createdAtMillis))
+        }
+        val storageLocation = remember(digest.pdfFilePath, digest.downloadsUriString) {
+            PdfActionsHelper.displayStorageLocation(digest)
         }
 
         Box(
@@ -225,12 +269,136 @@ fun DigestDetailScreen(
                                     )
                                 }
                             }
-                            if (digest.downloadsUriString != null) {
-                                Text(
-                                    text = "Saved copy in Downloads/BriefCast",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        }
+                    }
+                }
+
+                // Storage & Export Hub Card
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
+                                Text(
+                                    text = "Storage & Export",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Text(
+                                text = storageLocation,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfActionsHelper.sharePdf(context, digest.pdfFilePath, digest.digestTitle)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("detail_share_pdf_button")
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Share PDF")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        saveTextLauncher.launch(PdfActionsHelper.suggestedTextFileName(digest))
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("detail_export_txt_button")
+                                ) {
+                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Export .TXT")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { PdfActionsHelper.sharePlainText(context, digest) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("detail_share_text_button")
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Share Text")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Retry AI Summary Banner if capture was saved raw
+                if (!digest.isAiSummarized) {
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Saved as Raw Extracted Capture",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = retryErrorMessage
+                                        ?: digest.aiErrorMessage
+                                        ?: "AI summarization did not complete during capture.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Button(
+                                    onClick = { onRetryAiSummary(digest) },
+                                    enabled = !isRetryingAi,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("retry_ai_summary_button")
+                                ) {
+                                    if (isRetryingAi) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Summarizing with Gemini AI...")
+                                    } else {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Retry AI Summary & Rebuild PDF")
+                                    }
+                                }
                             }
                         }
                     }
@@ -248,7 +416,7 @@ fun DigestDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "EXECUTIVE SUMMARY",
+                                text = if (digest.isAiSummarized) "EXECUTIVE SUMMARY" else "CAPTURE STATUS",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )

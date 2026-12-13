@@ -77,7 +77,9 @@ sealed interface CaptureState {
 
     data class Error(
         val message: String,
-        val canRetry: Boolean = true
+        val canRetry: Boolean = true,
+        val savedDigestId: Long? = null,
+        val savedPdfFilePath: String? = null
     ) : CaptureState
 }
 

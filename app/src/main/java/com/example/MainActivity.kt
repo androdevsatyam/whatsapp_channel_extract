@@ -341,8 +341,13 @@ private fun BriefCastAppShell(
                         ) { entry ->
                             val id = entry.arguments?.getLong("digestId") ?: -1L
                             val digest by viewModel.observeDigest(id).collectAsStateWithLifecycle(initialValue = null)
+                            val retryingId by viewModel.retryingDigestId.collectAsStateWithLifecycle()
+                            val retryError by viewModel.retryErrorMessage.collectAsStateWithLifecycle()
                             DigestDetailScreen(
                                 digest = digest,
+                                isRetryingAi = retryingId == id,
+                                retryErrorMessage = retryError,
+                                onRetryAiSummary = viewModel::retryAiSummary,
                                 onBack = { navController.popBackStack() }
                             )
                         }

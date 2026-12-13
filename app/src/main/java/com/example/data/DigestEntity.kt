@@ -23,7 +23,9 @@ data class DigestEntity(
     val rawTranscript: String,
     val pdfFilePath: String,
     val downloadsUriString: String?,
-    val pdfFileSizeBytes: Long
+    val pdfFileSizeBytes: Long,
+    val isAiSummarized: Boolean = true,
+    val aiErrorMessage: String? = null
 ) {
     fun highlights(): List<String> = DigestJsonCodec.decodeStringList(highlightsJson)
     fun topicSections(): List<SummaryTopicSection> = DigestJsonCodec.decodeSections(topicSectionsJson)
